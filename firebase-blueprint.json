@@ -1,0 +1,92 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile & Preferences",
+      "description": "Private user-scoped preferences and privacy settings (no PII stored here; email stays in Firebase Auth).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in profile (1..50 chars)." },
+        "bio": { "type": "string", "description": "Optional short status/bio (0..120 chars)." },
+        "modelMode": { "type": "string", "enum": ["fast", "balanced", "deep", "agent", "research", "learning"], "description": "Preferred AI model speed/depth mode." },
+        "webSearchEnabled": { "type": "boolean", "description": "Whether live web search grounding is enabled by default." },
+        "cloudSyncEnabled": { "type": "boolean", "description": "Whether user opted in to cloud chat sync." },
+        "saveHistoryEnabled": { "type": "boolean", "description": "Whether conversations are saved locally/remotely." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "modelMode", "webSearchEnabled", "cloudSyncEnabled", "saveHistoryEnabled", "createdAt", "updatedAt"]
+    },
+    "SyncedSession": {
+      "title": "Synced Chat Session",
+      "description": "Metadata for a single conversation synced under a user's isolated namespace.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "title": { "type": "string", "description": "Conversation title (1..120 chars)." },
+        "personaId": { "type": "string", "description": "Selected AI persona ID (1..32 chars)." },
+        "preview": { "type": "string", "description": "Short preview snippet (0..200 chars)." },
+        "messageCount": { "type": "integer", "description": "Non-negative message count." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "personaId", "preview", "messageCount", "createdAt", "updatedAt"]
+    },
+    "SyncedMessage": {
+      "title": "Synced Chat Message",
+      "description": "A single message within a user's synced chat session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "sessionId": { "type": "string", "description": "Parent session ID matching the path segment." },
+        "role": { "type": "string", "enum": ["user", "assistant"], "description": "Message speaker role." },
+        "text": { "type": "string", "description": "Message text body (0..32000 chars)." },
+        "hasAttachment": { "type": "boolean", "description": "Whether message originally carried local media." },
+        "attachmentType": { "type": "string", "enum": ["image", "audio", "video"], "description": "Optional media kind." },
+        "mediaStoragePath": { "type": "string", "description": "Optional owner-scoped Firebase Storage path for synced media." },
+        "mediaMimeType": { "type": "string", "description": "Optional MIME type for synced media." },
+        "sourceTitles": { "type": "array", "description": "Optional list of up to 6 grounded source titles." },
+        "sourceUrls": { "type": "array", "description": "Optional list of up to 6 grounded source URLs." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "sessionId", "role", "text", "hasAttachment", "createdAt", "updatedAt"]
+    },
+    "SharedChat": {
+      "title": "Shared Chat Snapshot",
+      "description": "Read-only conversation snapshot shared via an unguessable capability token.",
+      "type": "object",
+      "properties": {
+        "shareId": { "type": "string", "description": "Unguessable 20..64 char link token matching document ID." },
+        "ownerUid": { "type": "string", "description": "Firebase Auth UID of the creator." },
+        "ownerName": { "type": "string", "description": "Display name of creator (1..60 chars)." },
+        "title": { "type": "string", "description": "Shared conversation title (1..120 chars)." },
+        "personaLabel": { "type": "string", "description": "Persona label used in chat (1..40 chars)." },
+        "messagesJson": { "type": "string", "description": "Serialized JSON array of messages (2..60000 chars)." },
+        "messageCount": { "type": "integer", "description": "Message count (1..500)." },
+        "isActive": { "type": "boolean", "description": "Whether the share link is active or revoked." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["shareId", "ownerUid", "ownerName", "title", "personaLabel", "messagesJson", "messageCount", "isActive", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Per-user profile and privacy preferences."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "SyncedSession" },
+      "description": "Per-user synced conversation metadata."
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "SyncedMessage" },
+      "description": "Per-user synced messages inside a conversation."
+    },
+    "/shared_chats/{shareId}": {
+      "schema": { "$ref": "SharedChat" },
+      "description": "Capability-token-protected shared conversation snapshots (get only, list denied)."
+    }
+  }
+}

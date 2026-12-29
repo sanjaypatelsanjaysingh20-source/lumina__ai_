@@ -1,0 +1,6 @@
+{
+  "name": "Lumina",
+  "description": "An intelligent multimodal AI companion and creative studio powered by Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,59 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMediaFileName(name) {
+      return name is string &&
+             name.size() >= 3 &&
+             name.size() <= 140 &&
+             name.matches('^[a-zA-Z0-9_\\-]+\\.[a-z0-9]{2,8}$');
+    }
+
+    function isAllowedMediaContentType(contentType) {
+      return contentType != null &&
+             contentType.matches('^(image|audio|video)/[a-zA-Z0-9.+\\-]+$');
+    }
+
+    match /users/{userId}/media/{sessionId}/{fileName} {
+      allow read: if isOwner(userId) &&
+                     isValidId(userId) &&
+                     isValidId(sessionId) &&
+                     isValidMediaFileName(fileName);
+
+      allow create, update: if isOwner(userId) &&
+                               isValidId(userId) &&
+                               isValidId(sessionId) &&
+                               isValidMediaFileName(fileName) &&
+                               request.resource != null &&
+                               request.resource.size > 0 &&
+                               request.resource.size <= 25 * 1024 * 1024 &&
+                               isAllowedMediaContentType(request.resource.contentType);
+
+      allow delete: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidId(sessionId) &&
+                       isValidMediaFileName(fileName);
+    }
+  }
+}

@@ -1,0 +1,252 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId == request.auth.uid &&
+             isBoundedString(data.displayName, 1, 50) &&
+             (!('bio' in data) || isBoundedString(data.bio, 0, 120)) &&
+             data.modelMode in ['fast', 'balanced', 'deep', 'agent', 'research', 'learning'] &&
+             data.webSearchEnabled is bool &&
+             data.cloudSyncEnabled is bool &&
+             data.saveHistoryEnabled is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSession(data) {
+      return data.userId == request.auth.uid &&
+             isBoundedString(data.title, 1, 120) &&
+             isBoundedString(data.personaId, 1, 32) &&
+             isBoundedString(data.preview, 0, 200) &&
+             data.messageCount is int &&
+             data.messageCount >= 0 &&
+             data.messageCount <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data, sessionId) {
+      return data.userId == request.auth.uid &&
+             data.sessionId == sessionId &&
+             isValidId(data.sessionId) &&
+             data.role in ['user', 'assistant'] &&
+             isBoundedString(data.text, 0, 32000) &&
+             data.hasAttachment is bool &&
+             (!('attachmentType' in data) || data.attachmentType in ['image', 'audio', 'video']) &&
+             (!('mediaStoragePath' in data) || (
+               isBoundedString(data.mediaStoragePath, 1, 500) &&
+               data.mediaStoragePath.matches('^users/' + request.auth.uid + '/media/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-]+\\.[a-z0-9]{2,8}$')
+             )) &&
+             (!('mediaMimeType' in data) || (
+               isBoundedString(data.mediaMimeType, 3, 100) &&
+               data.mediaMimeType.matches('^(image|audio|video)/[a-zA-Z0-9.+\\-]+$')
+             )) &&
+             (!('sourceTitles' in data) || (
+               data.sourceTitles is list &&
+               data.sourceTitles.size() <= 6 &&
+               (data.sourceTitles.size() == 0 || isBoundedString(data.sourceTitles[0], 0, 240))
+             )) &&
+             (!('sourceUrls' in data) || (
+               data.sourceUrls is list &&
+               data.sourceUrls.size() <= 6 &&
+               (data.sourceUrls.size() == 0 || isBoundedString(data.sourceUrls[0], 1, 2000))
+             )) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'modelMode',
+                         'webSearchEnabled', 'cloudSyncEnabled', 'saveHistoryEnabled',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'bio', 'modelMode',
+                         'webSearchEnabled', 'cloudSyncEnabled', 'saveHistoryEnabled',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isValidUserProfile(incoming()) &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'bio', 'modelMode',
+                         'webSearchEnabled', 'cloudSyncEnabled', 'saveHistoryEnabled',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidSession(incoming()) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'personaId', 'preview',
+                           'messageCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'personaId', 'preview',
+                           'messageCount', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidSession(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'personaId', 'preview', 'messageCount', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+          allow list: if isOwner(userId) && isValidId(sessionId);
+
+          allow create: if isOwner(userId) &&
+                           isValidId(sessionId) &&
+                           isValidId(messageId) &&
+                           isValidMessage(incoming(), sessionId) &&
+                           incoming().keys().hasAll([
+                             'userId', 'sessionId', 'role', 'text',
+                             'hasAttachment', 'createdAt', 'updatedAt'
+                           ]) &&
+                           incoming().keys().hasOnly([
+                             'userId', 'sessionId', 'role', 'text',
+                             'hasAttachment', 'attachmentType',
+                             'mediaStoragePath', 'mediaMimeType',
+                             'sourceTitles', 'sourceUrls',
+                             'createdAt', 'updatedAt'
+                           ]);
+
+          allow update: if isValidMessage(incoming(), sessionId) &&
+                           isOwner(userId) &&
+                           isValidId(sessionId) &&
+                           isValidId(messageId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().sessionId == existing().sessionId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'text', 'mediaStoragePath', 'mediaMimeType',
+                             'sourceTitles', 'sourceUrls', 'updatedAt'
+                           ]);
+
+          allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+        }
+      }
+    }
+
+    function isValidShareToken(id) {
+      return id is string &&
+             id.size() >= 20 &&
+             id.size() <= 64 &&
+             id.matches('^[a-zA-Z0-9\\-]+$');
+    }
+
+    function isValidSharedChat(data, shareId) {
+      return data.ownerUid == request.auth.uid &&
+             data.shareId == shareId &&
+             isValidShareToken(shareId) &&
+             isBoundedString(data.ownerName, 1, 60) &&
+             isBoundedString(data.title, 1, 120) &&
+             isBoundedString(data.personaLabel, 1, 40) &&
+             isBoundedString(data.messagesJson, 2, 60000) &&
+             data.messageCount is int &&
+             data.messageCount >= 1 &&
+             data.messageCount <= 500 &&
+             data.isActive is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /shared_chats/{shareId} {
+      // Never allow listing/enumerating shared links; callers must possess the unguessable token.
+      allow list: if false;
+
+      allow get: if isSignedIn() &&
+                    isValidShareToken(shareId) &&
+                    (existing().isActive == true || existing().ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidShareToken(shareId) &&
+                       isValidSharedChat(incoming(), shareId) &&
+                       incoming().keys().hasAll([
+                         'shareId', 'ownerUid', 'ownerName', 'title',
+                         'personaLabel', 'messagesJson', 'messageCount',
+                         'isActive', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'shareId', 'ownerUid', 'ownerName', 'title',
+                         'personaLabel', 'messagesJson', 'messageCount',
+                         'isActive', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidShareToken(shareId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       isValidSharedChat(incoming(), shareId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().shareId == existing().shareId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'isActive', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       isValidShareToken(shareId) &&
+                       existing().ownerUid == request.auth.uid;
+    }
+  }
+}
